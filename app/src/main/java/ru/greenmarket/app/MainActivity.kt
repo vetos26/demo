@@ -1,8 +1,8 @@
 package ru.greenmarket.app
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,11 +14,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +65,8 @@ private val products = listOf(
     Product(8, "Морковь", "С местной фермы", 99, "кг", "🥕", "Овощи", Color(0xFFFFEBD8))
 )
 
+private val productPrices = products.associate { it.id to it.price }
+
 private enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Главная", Icons.Outlined.Home), CATALOG("Каталог", Icons.Outlined.GridView),
     FAVORITES("Избранное", Icons.Outlined.FavoriteBorder), CART("Корзина", Icons.Outlined.ShoppingBag),
@@ -71,16 +75,43 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 @Composable
 private fun GreenMarketApp() {
-    var tab by remember { mutableStateOf(Tab.HOME) }
-    var category by remember { mutableStateOf("Все") }
-    var query by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var category by rememberSaveable { mutableStateOf("Все") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedProductId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var checkoutStep by rememberSaveable { mutableStateOf("none") }
+    var completedTotal by rememberSaveable { mutableIntStateOf(0) }
     val favorites = remember { mutableStateMapOf<Int, Boolean>() }
-    val cart = remember { mutableStateMapOf<Int, Int>() }
     val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("green_market_cart", android.content.Context.MODE_PRIVATE) }
+    val cart = remember {
+        mutableStateMapOf<Int, Int>().apply {
+            products.forEach { product ->
+                val quantity = preferences.getInt("product_${product.id}", 0)
+                if (quantity > 0) put(product.id, quantity)
+            }
+        }
+    }
     val cartCount = cart.values.sum()
-    val add: (Product) -> Unit = { cart[it.id] = (cart[it.id] ?: 0) + 1 }
+    val change: (Product, Int) -> Unit = { product, delta ->
+        val quantity = CartLogic.nextQuantity(cart[product.id] ?: 0, delta)
+        if (quantity == 0) cart.remove(product.id) else cart[product.id] = quantity
+        preferences.edit().apply {
+            if (quantity == 0) remove("product_${product.id}") else putInt("product_${product.id}", quantity)
+        }.apply()
+    }
+    val add: (Product) -> Unit = { change(it, 1) }
     val toggleFavorite: (Product) -> Unit = { favorites[it.id] = favorites[it.id] != true }
-    val openCatalog: (String) -> Unit = { category = it; query = ""; tab = Tab.CATALOG }
+    val openProduct: (Product) -> Unit = { selectedProductId = it.id }
+    val openCatalog: (String) -> Unit = { category = it; query = ""; tab = Tab.CATALOG; selectedProductId = null; checkoutStep = "none" }
+    val goBack: () -> Unit = {
+        when {
+            selectedProductId != null -> selectedProductId = null
+            checkoutStep == "form" -> checkoutStep = "none"
+            checkoutStep == "success" -> { checkoutStep = "none"; tab = Tab.HOME }
+        }
+    }
+    BackHandler(enabled = selectedProductId != null || checkoutStep != "none") { goBack() }
 
     Scaffold(
         containerColor = Canvas,
@@ -89,7 +120,7 @@ private fun GreenMarketApp() {
                 Tab.entries.forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { tab = item },
+                        onClick = { tab = item; selectedProductId = null; checkoutStep = "none" },
                         icon = {
                             BadgedBox(badge = {
                                 if (item == Tab.CART && cartCount > 0) Badge(containerColor = Color(0xFFEC895D)) { Text(cartCount.toString()) }
@@ -103,22 +134,30 @@ private fun GreenMarketApp() {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.HOME -> HomeScreen(favorites, add, toggleFavorite, openCatalog)
-                Tab.CATALOG -> CatalogScreen(category, { category = it }, query, { query = it }, favorites, add, toggleFavorite)
-                Tab.FAVORITES -> FavoritesScreen(products.filter { favorites[it.id] == true }, favorites, add, toggleFavorite, { tab = Tab.CATALOG })
-                Tab.CART -> CartScreen(cart, { product, delta ->
-                    val quantity = (cart[product.id] ?: 0) + delta
-                    if (quantity <= 0) cart.remove(product.id) else cart[product.id] = quantity
-                }, { tab = Tab.CATALOG }, { Toast.makeText(context, "Это демо: оформление заказа пока недоступно", Toast.LENGTH_LONG).show() })
-                Tab.PROFILE -> ProfileScreen()
+            val selectedProduct = products.find { it.id == selectedProductId }
+            when {
+                selectedProduct != null -> ProductDetailsScreen(selectedProduct, favorites[selectedProduct.id] == true, cart[selectedProduct.id] ?: 0, { add(selectedProduct) }, { toggleFavorite(selectedProduct) }, goBack)
+                checkoutStep == "form" -> CheckoutScreen(cart, goBack) {
+                    completedTotal = CartLogic.total(cart, productPrices)
+                    cart.clear()
+                    preferences.edit().clear().apply()
+                    checkoutStep = "success"
+                }
+                checkoutStep == "success" -> OrderSuccessScreen(completedTotal) { checkoutStep = "none"; tab = Tab.HOME }
+                else -> when (tab) {
+                    Tab.HOME -> HomeScreen(favorites, add, toggleFavorite, openCatalog, openProduct)
+                    Tab.CATALOG -> CatalogScreen(category, { category = it }, query, { query = it }, favorites, add, toggleFavorite, openProduct)
+                    Tab.FAVORITES -> FavoritesScreen(products.filter { favorites[it.id] == true }, favorites, add, toggleFavorite, { tab = Tab.CATALOG }, openProduct)
+                    Tab.CART -> CartScreen(cart, change, { tab = Tab.CATALOG }, { checkoutStep = "form" })
+                    Tab.PROFILE -> ProfileScreen()
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HomeScreen(favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, openCatalog: (String) -> Unit) {
+private fun HomeScreen(favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, openCatalog: (String) -> Unit, openProduct: (Product) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -156,7 +195,7 @@ private fun HomeScreen(favorites: Map<Int, Boolean>, add: (Product) -> Unit, fav
         SectionTitle("Популярное", "Смотреть все") { openCatalog("Все") }
         Text("Самое любимое у наших покупателей", fontSize = 12.sp, color = Muted)
         Spacer(Modifier.height(14.dp))
-        ProductGrid(products.take(4), favorites, add, favorite)
+        ProductGrid(products.take(4), favorites, add, favorite, openProduct)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -200,11 +239,11 @@ private fun SectionTitle(title: String, action: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ProductGrid(items: List<Product>, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit) {
+private fun ProductGrid(items: List<Product>, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, openProduct: (Product) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { product -> ProductCard(product, favorites[product.id] == true, { add(product) }, { favorite(product) }, Modifier.weight(1f)) }
+                row.forEach { product -> ProductCard(product, favorites[product.id] == true, { add(product) }, { favorite(product) }, { openProduct(product) }, Modifier.weight(1f)) }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -212,8 +251,8 @@ private fun ProductGrid(items: List<Product>, favorites: Map<Int, Boolean>, add:
 }
 
 @Composable
-private fun ProductCard(product: Product, isFavorite: Boolean, onAdd: () -> Unit, onFavorite: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).padding(10.dp)) {
+private fun ProductCard(product: Product, isFavorite: Boolean, onAdd: () -> Unit, onFavorite: () -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White).clickable(onClick = onOpen).padding(10.dp)) {
         Box(Modifier.fillMaxWidth().height(125.dp).clip(RoundedCornerShape(15.dp)).background(product.color)) {
             Text(product.emoji, fontSize = 64.sp, modifier = Modifier.align(Alignment.Center))
             if (product.badge != null) Text(product.badge, modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = .85f)).padding(horizontal = 6.dp, vertical = 3.dp), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Green)
@@ -238,7 +277,7 @@ private fun ProductCard(product: Product, isFavorite: Boolean, onAdd: () -> Unit
 }
 
 @Composable
-private fun CatalogScreen(category: String, setCategory: (String) -> Unit, query: String, setQuery: (String) -> Unit, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit) {
+private fun CatalogScreen(category: String, setCategory: (String) -> Unit, query: String, setQuery: (String) -> Unit, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, openProduct: (Product) -> Unit) {
     val filtered = products.filter { (category == "Все" || it.category == category) && (it.name.contains(query.trim(), ignoreCase = true) || it.detail.contains(query.trim(), ignoreCase = true)) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         ScreenTitle("Каталог", "Всё самое свежее для вас")
@@ -257,19 +296,19 @@ private fun CatalogScreen(category: String, setCategory: (String) -> Unit, query
         Spacer(Modifier.height(22.dp))
         Text("Товары · ${filtered.size}", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
-        if (filtered.isEmpty()) EmptyState("🔎", "Ничего не нашли", "Попробуйте изменить запрос или категорию") else ProductGrid(filtered, favorites, add, favorite)
+        if (filtered.isEmpty()) EmptyState("🔎", "Ничего не нашли", "Попробуйте изменить запрос или категорию") else ProductGrid(filtered, favorites, add, favorite, openProduct)
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun FavoritesScreen(items: List<Product>, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, browse: () -> Unit) {
+private fun FavoritesScreen(items: List<Product>, favorites: Map<Int, Boolean>, add: (Product) -> Unit, favorite: (Product) -> Unit, browse: () -> Unit, openProduct: (Product) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         ScreenTitle("Избранное", "Всё, что вам понравилось")
         if (items.isEmpty()) {
             EmptyState("💚", "Здесь пока пусто", "Нажимайте на сердечко у товаров, чтобы сохранить их здесь")
             PrimaryButton("Перейти в каталог", browse)
-        } else ProductGrid(items, favorites, add, favorite)
+        } else ProductGrid(items, favorites, add, favorite, openProduct)
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -277,7 +316,7 @@ private fun FavoritesScreen(items: List<Product>, favorites: Map<Int, Boolean>, 
 @Composable
 private fun CartScreen(cart: SnapshotStateMap<Int, Int>, change: (Product, Int) -> Unit, browse: () -> Unit, checkout: () -> Unit) {
     val items = products.filter { (cart[it.id] ?: 0) > 0 }
-    val total = items.sumOf { it.price * (cart[it.id] ?: 0) }
+    val total = CartLogic.total(cart, productPrices)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         ScreenTitle("Корзина", "Ваши свежие покупки")
         if (items.isEmpty()) {
@@ -317,6 +356,146 @@ private fun CartScreen(cart: SnapshotStateMap<Int, Int>, change: (Product, Int) 
     }
 }
 
+private fun productDescription(product: Product): String = when (product.id) {
+    1 -> "Нежный авокадо для тостов, салатов и домашних соусов. Перед употреблением удалите кожуру и косточку."
+    2 -> "Ароматная клубника для десертов, завтраков и фруктовых салатов. Перед употреблением промойте ягоды."
+    3 -> "Сладкие томаты черри отлично дополнят салаты и закуски. Перед употреблением промойте."
+    4 -> "Бананы для перекуса, каш и смузи. Очистите кожуру перед употреблением."
+    5 -> "Брокколи подходит для запекания, супов и блюд на пару. Перед приготовлением промойте."
+    6 -> "Сочные апельсины хороши для перекуса и фруктовых салатов. Очистите кожуру перед употреблением."
+    7 -> "Черника для каш, выпечки и десертов. Перед употреблением промойте ягоды."
+    else -> "Морковь для супов, салатов и гарниров. Перед приготовлением промойте и очистите."
+}
+
+@Composable
+private fun BackTitle(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.clip(CircleShape).background(Color.White)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = Dark)
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(title, fontSize = 19.sp, color = Dark, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ProductDetailsScreen(product: Product, isFavorite: Boolean, quantity: Int, add: () -> Unit, favorite: () -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        BackTitle("О товаре", onBack)
+        Box(Modifier.fillMaxWidth().height(245.dp).clip(RoundedCornerShape(24.dp)).background(product.color)) {
+            Text(product.emoji, fontSize = 120.sp, modifier = Modifier.align(Alignment.Center))
+            IconButton(onClick = favorite, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).clip(CircleShape).background(Color.White)) {
+                Icon(if (isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (isFavorite) "Убрать из избранного" else "В избранное", tint = if (isFavorite) Color(0xFFE46C68) else Dark)
+            }
+            product.badge?.let { badge ->
+                Text(badge, modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 9.dp, vertical = 5.dp), color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(product.category.uppercase(), color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(product.name, color = Dark, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text(product.detail, color = Muted, fontSize = 14.sp)
+        Spacer(Modifier.height(20.dp))
+        Text("Описание", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(productDescription(product), color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
+        Spacer(Modifier.height(18.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Цена за ${product.unit}", color = Muted, fontSize = 14.sp)
+            Text("${product.price} ₽", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        if (quantity > 0) {
+            Spacer(Modifier.height(12.dp))
+            Text("В корзине: $quantity ${product.unit}", color = Green, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("Добавить в корзину · ${product.price} ₽", add)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CheckoutScreen(cart: Map<Int, Int>, onBack: () -> Unit, onConfirm: () -> Unit) {
+    var address by rememberSaveable { mutableStateOf("") }
+    var deliveryTime by rememberSaveable { mutableStateOf("Сегодня, 18:00–21:00") }
+    var payment by rememberSaveable { mutableStateOf("Картой при получении") }
+    var showAddressError by rememberSaveable { mutableStateOf(false) }
+    val items = products.filter { (cart[it.id] ?: 0) > 0 }
+    val total = CartLogic.total(cart, productPrices)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        BackTitle("Оформление заказа", onBack)
+        Text("Почти готово 🌿", color = Dark, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("Это демонстрация: доставка и оплата не выполняются.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Spacer(Modifier.height(22.dp))
+        Text("Адрес доставки", color = Dark, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(value = address, onValueChange = { address = it; showAddressError = false }, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Улица, дом, квартира", color = Muted) },
+            singleLine = true, isError = showAddressError, shape = RoundedCornerShape(16.dp),
+            supportingText = { if (showAddressError) Text("Укажите адрес для демо-заказа") else Text("Можно указать вымышленный адрес") },
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Color.White, unfocusedContainerColor = Color.White, unfocusedBorderColor = Color.Transparent, focusedBorderColor = Green))
+        Spacer(Modifier.height(12.dp))
+        Text("Время доставки", color = Dark, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        listOf("Сегодня, 18:00–21:00", "Завтра, 10:00–13:00").forEach { option ->
+            CheckoutOption(option, deliveryTime == option) { deliveryTime = option }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Способ оплаты", color = Dark, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        listOf("Картой при получении", "Наличными при получении").forEach { option ->
+            CheckoutOption(option, payment == option) { payment = option }
+        }
+        Spacer(Modifier.height(16.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White).padding(16.dp)) {
+            Text("Ваш заказ", color = Dark, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            items.forEach { product ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${product.name} × ${cart[product.id]}", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text("${product.price * (cart[product.id] ?: 0)} ₽", color = Dark, fontSize = 13.sp)
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Color(0xFFEDF0E9))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Итого за товары", color = Dark, fontWeight = FontWeight.Bold)
+                Text("$total ₽", color = Green, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Доставка не рассчитывается в демоверсии", color = Muted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("Подтвердить демо-заказ") {
+            if (!CartLogic.addressIsValid(address)) showAddressError = true else if (items.isNotEmpty()) onConfirm()
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Данные никуда не отправляются. После подтверждения корзина очистится.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CheckoutOption(text: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).clickable(onClick = onClick).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Green))
+        Text(text, color = Dark, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun OrderSuccessScreen(total: Int, onHome: () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(45.dp))
+        EmptyState("🎉", "Демо-заказ оформлен", "Спасибо! Вы прошли все шаги оформления. Заказ не отправлен, доставка и оплата не выполняются.")
+        Text("Сумма товаров: $total ₽", color = Dark, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(28.dp))
+        PrimaryButton("На главную", onHome)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
 @Composable
 private fun QuantityButton(text: String, onClick: () -> Unit) {
     Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFF0F5ED)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
@@ -342,7 +521,7 @@ private fun ProfileScreen() {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.White).padding(18.dp)) {
             Text("🌿  Зелёная лавка", fontSize = 16.sp, color = Dark, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Text("Это демоверсия магазина фруктов и овощей. Все товары и цены вымышлены, данные хранятся только во время работы приложения.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
+            Text("Это демоверсия магазина фруктов и овощей. Товары и цены вымышлены. Корзина хранится на устройстве, избранное — только во время работы приложения.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
         }
     }
 }
