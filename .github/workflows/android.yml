@@ -40,6 +40,9 @@ jobs:
               tail -n 100 "$RUNNER_TEMP/gradle-build.log"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+            grep -Ei '(^e:|^FAILURE:|What went wrong:|Could not resolve|Could not find|No matching variant|Android resource linking failed|error:)' "$RUNNER_TEMP/gradle-build.log" | tail -n 20 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
           fi
           exit "$result"
       - name: Upload APK
