@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew build --stacktrace 2>&1 | tee build.log
+          ./gradlew build 2>&1 | tee build.log
 
       - name: Package installer
         shell: bash
@@ -58,17 +58,23 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          (cat build.log package.log 2>/dev/null || true) > /tmp/all.log || true
           {
-            echo "### Build failed — tail of logs"
+            grep -E "^e: " /tmp/all.log | head -60
+            echo "----"
+            grep -A 12 "What went wrong" /tmp/all.log | head -30
+          } > /tmp/interesting.txt || true
+          if [ ! -s /tmp/interesting.txt ]; then tail -n 60 /tmp/all.log > /tmp/interesting.txt || true; fi
+          {
+            echo "### Build failed — errors"
             echo '```'
-            (cat build.log package.log 2>/dev/null || true) | tail -n 120
+            cat /tmp/interesting.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY" || true
-          # Дублируем хвост лога в аннотации (доступны через Checks API)
-          (cat build.log package.log 2>/dev/null || true) | tail -c 15000 \
-            | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' > /tmp/annot.txt || true
+          # Дублируем ошибки в аннотации (доступны через Checks API)
+          sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' /tmp/interesting.txt | tr -d '\n' > /tmp/annot.txt || true
           split -b 3000 /tmp/annot.txt /tmp/annot_part_ || true
           for f in /tmp/annot_part_*; do
-            echo "::error title=build log tail::$(cat "$f")" || true
+            echo "::error title=build errors::$(cat "$f")" || true
           done
           true
