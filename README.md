@@ -22,6 +22,18 @@ SQLite (Exposed) · kotlinx-serialization (JSON-конфиги).
 ./gradlew :app:packageDistributionForCurrentOS
 ```
 
+## Сборка на GitHub Actions
+
+Workflow `.github/workflows/build.yml` при каждом push собирает проект и упаковщики на трёх ОС:
+
+| ОС | Установщик |
+|---|---|
+| Ubuntu | `.deb` |
+| Windows | `.msi` |
+| macOS | `.dmg` |
+
+Готовые установщики — в артефактах запуска: **Actions → нужный запуск → Artifacts**.
+
 ## Возможности
 
 | Модуль | Что умеет |
