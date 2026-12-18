@@ -21,16 +21,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Build
         shell: bash
@@ -44,26 +44,8 @@ jobs:
           set -o pipefail
           ./gradlew :app:packageDistributionForCurrentOS 2>&1 | tee package.log
 
-      - name: Report failure to job summary
-        if: failure()
-        shell: bash
-        run: |
-          {
-            echo "### Build failed — tail of logs"
-            echo '```'
-            tail -n 120 build.log package.log 2>/dev/null || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # Дублируем хвост лога в аннотации (доступны через Checks API)
-          tail -c 18000 build.log package.log 2>/dev/null \
-            | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' > /tmp/annot.txt
-          split -b 3000 /tmp/annot.txt /tmp/annot_part_
-          for f in /tmp/annot_part_*; do
-            echo "::error title=build log tail::$(cat "$f")"
-          done
-
       - name: Upload installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.os }}
           path: |
@@ -71,3 +53,22 @@ jobs:
             app/build/compose/binaries/main/msi/*.msi
             app/build/compose/binaries/main/dmg/*.dmg
           if-no-files-found: warn
+
+      - name: Report failure to job summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Build failed — tail of logs"
+            echo '```'
+            (cat build.log package.log 2>/dev/null || true) | tail -n 120
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          # Дублируем хвост лога в аннотации (доступны через Checks API)
+          (cat build.log package.log 2>/dev/null || true) | tail -c 15000 \
+            | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' > /tmp/annot.txt || true
+          split -b 3000 /tmp/annot.txt /tmp/annot_part_ || true
+          for f in /tmp/annot_part_*; do
+            echo "::error title=build log tail::$(cat "$f")" || true
+          done
+          true
