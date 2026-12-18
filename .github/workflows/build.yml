@@ -34,11 +34,26 @@ jobs:
 
       - name: Build
         shell: bash
-        run: ./gradlew build --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew build --stacktrace 2>&1 | tee build.log
 
       - name: Package installer
         shell: bash
-        run: ./gradlew :app:packageDistributionForCurrentOS
+        run: |
+          set -o pipefail
+          ./gradlew :app:packageDistributionForCurrentOS 2>&1 | tee package.log
+
+      - name: Report failure to job summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Build failed — tail of logs"
+            echo '```'
+            tail -n 120 build.log package.log 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
