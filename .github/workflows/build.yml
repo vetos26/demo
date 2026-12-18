@@ -38,6 +38,11 @@ jobs:
           set -o pipefail
           ./gradlew build 2>&1 | tee build.log
 
+      - name: Install WiX 3 (Windows, needed by jpackage MSI)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install wixtoolset --yes --no-progress
+
       - name: Package installer
         shell: bash
         run: |
@@ -65,6 +70,8 @@ jobs:
             grep -A 14 "Property delegate" /tmp/all.log | head -80
             echo "----"
             grep -A 12 "What went wrong" /tmp/all.log | head -30
+            echo "---- jpackage logs ----"
+            (find app/build/compose/logs -name "*-err.txt" -exec echo "== {} ==" \; -exec tail -n 15 {} \; 2>/dev/null || true)
           } > /tmp/interesting.txt || true
           if [ ! -s /tmp/interesting.txt ]; then tail -n 60 /tmp/all.log > /tmp/interesting.txt || true; fi
           {
