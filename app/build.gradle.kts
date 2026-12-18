@@ -35,7 +35,8 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "DairyDelivery"
             packageVersion = "1.0.0"
-            description = "Доставка молочной продукции — учёт заказов, клиентов, доставок и склада"
+            // jpackage/WiX на Windows не переживают не-ASCII в метаданных — только латиница
+            description = "Dairy products delivery: orders, clients, deliveries and stock management"
         }
     }
 }
