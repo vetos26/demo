@@ -1,5 +1,7 @@
 # Доставка молочной продукции
 
+[![Build](https://github.com/vetos26/demo/actions/workflows/build.yml/badge.svg)](https://github.com/vetos26/demo/actions/workflows/build.yml)
+
 Кросс-платформенное desktop-приложение (Windows / macOS / Linux) для автоматизации приёма
 заказов, ведения каталога молочной продукции, учёта клиентов и отслеживания доставок.
 
