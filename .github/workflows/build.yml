@@ -60,7 +60,9 @@ jobs:
         run: |
           (cat build.log package.log 2>/dev/null || true) > /tmp/all.log || true
           {
-            grep -E "^e: " /tmp/all.log | head -60
+            grep -E "^e: " /tmp/all.log | head -250
+            echo "----"
+            grep -A 14 "Property delegate" /tmp/all.log | head -80
             echo "----"
             grep -A 12 "What went wrong" /tmp/all.log | head -30
           } > /tmp/interesting.txt || true

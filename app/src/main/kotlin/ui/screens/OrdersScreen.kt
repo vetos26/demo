@@ -336,19 +336,20 @@ private fun OrderEditorDialog(
     onDismiss: () -> Unit
 ) {
     var clientId by remember { mutableStateOf(order?.clientId ?: 0) }
-    var items by remember {
-        mutableStateOf(
-            order?.items?.map {
-                DraftRow(
-                    productId = it.productId,
-                    productName = it.productName,
-                    qty = csvNumber(it.quantity),
-                    price = csvNumber(it.unitPrice),
-                    stock = products.firstOrNull { p -> p.id == it.productId }?.stockQty ?: 0.0
-                )
-            } ?: emptyList()
-        )
+    val initialItems: List<DraftRow> = if (order == null) {
+        emptyList()
+    } else {
+        order.items.map { item ->
+            DraftRow(
+                productId = item.productId,
+                productName = item.productName,
+                qty = csvNumber(item.quantity),
+                price = csvNumber(item.unitPrice),
+                stock = products.firstOrNull { p -> p.id == item.productId }?.stockQty ?: 0.0
+            )
+        }
     }
+    var items by remember { mutableStateOf(initialItems) }
     var deliveryPrice by remember {
         mutableStateOf(csvNumber(order?.deliveryPrice ?: settings.deliveryFixedPrice))
     }
