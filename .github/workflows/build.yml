@@ -54,6 +54,13 @@ jobs:
             tail -n 120 build.log package.log 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Дублируем хвост лога в аннотации (доступны через Checks API)
+          tail -c 18000 build.log package.log 2>/dev/null \
+            | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' | tr -d '\n' > /tmp/annot.txt
+          split -b 3000 /tmp/annot.txt /tmp/annot_part_
+          for f in /tmp/annot_part_*; do
+            echo "::error title=build log tail::$(cat "$f")"
+          done
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
