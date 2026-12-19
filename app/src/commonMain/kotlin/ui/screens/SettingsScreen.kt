@@ -45,8 +45,7 @@ import ui.components.ErrorBanner
 import ui.components.FormField
 import util.FileDialogs
 import util.csvNumber
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.io.File
 
 class SettingsViewModel(
     private val container: AppContainer,
@@ -117,11 +116,8 @@ class SettingsViewModel(
         try {
             val target = FileDialogs.saveFile("Резервная копия базы данных", "dairy-delivery-backup.db")
             if (target != null) {
-                Files.copy(
-                    DatabaseFactory.dataDir.resolve("app.db"),
-                    target.toPath(),
-                    StandardCopyOption.REPLACE_EXISTING
-                )
+                val source = File(DatabaseFactory.dataDir, "app.db")
+                source.copyTo(target, overwrite = true)
                 info = "Копия базы данных сохранена: ${target.absolutePath}"
                 error = null
             }

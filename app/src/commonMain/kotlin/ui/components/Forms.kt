@@ -190,7 +190,7 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     confirmLabel: String = "Удалить"
 ) {
-    Dialog(onCloseRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
             Column(Modifier.padding(20.dp).widthIn(min = 340.dp, max = 480.dp)) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -223,7 +223,7 @@ fun EditDialog(
     width: Dp = 560.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onCloseRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 8.dp) {
             Column(modifier.width(width).heightIn(max = 640.dp).padding(20.dp)) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -256,7 +256,7 @@ fun InfoDialog(
     width: Dp = 640.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onCloseRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 8.dp) {
             Column(Modifier.width(width).heightIn(max = 640.dp).padding(20.dp)) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 20.sp)
