@@ -6,8 +6,8 @@ import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.transactions.transaction
-import java.nio.file.Files
-import java.nio.file.Path
+import util.appDataDir
+import java.io.File
 
 /**
  * Инициализация локальной БД SQLite: создание каталога данных,
@@ -15,13 +15,13 @@ import java.nio.file.Path
  */
 object DatabaseFactory {
 
-    val dataDir: Path = Path.of(System.getProperty("user.home"), ".dairy-delivery")
+    val dataDir: File = appDataDir()
 
     fun init(): Database {
-        Files.createDirectories(dataDir)
-        val dbFile = dataDir.resolve("app.db")
+        dataDir.mkdirs()
+        val dbFile = File(dataDir, "app.db")
         val db = Database.connect(
-            url = "jdbc:sqlite:${dbFile.toAbsolutePath()}",
+            url = "jdbc:sqlite:${dbFile.absolutePath}",
             driver = "org.sqlite.JDBC"
         )
         transaction(db) {

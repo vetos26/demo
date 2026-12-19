@@ -34,6 +34,18 @@ Workflow `.github/workflows/build.yml` при каждом push собирает
 
 Готовые установщики — в артефактах запуска: **Actions → нужный запуск → Artifacts**.
 
+## Android (APK)
+
+Проект собирается и как Android-приложение (общий код в `commonMain`, платформенные слои в `desktopMain`/`androidMain`):
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Готовый `app-debug.apk` — в артефакте `app-debug-apk` запуска GitHub Actions. На Android:
+экспорт CSV/XLSX сохраняется в папку приложения `Android/data/ru.dairydelivery/files/exports`,
+системная печать недоступна, данные хранятся во внутреннем хранилище приложения.
+
 ## Возможности
 
 | Модуль | Что умеет |

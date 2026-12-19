@@ -87,3 +87,58 @@ jobs:
             echo "::error title=build errors::$(cat "$f")" || true
           done
           true
+
+  apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug 2>&1 | tee apk.log
+
+      - name: Report failure to job summary
+        if: failure()
+        shell: bash
+        run: |
+          (cat apk.log 2>/dev/null || true) > /tmp/all.log || true
+          {
+            grep -E "^e: " /tmp/all.log | head -250
+            echo "----"
+            grep -A 14 "Property delegate" /tmp/all.log | head -80
+            echo "----"
+            grep -A 12 "What went wrong" /tmp/all.log | head -30
+          } > /tmp/interesting.txt || true
+          if [ ! -s /tmp/interesting.txt ]; then tail -n 60 /tmp/all.log > /tmp/interesting.txt || true; fi
+          {
+            echo "### Build failed — errors"
+            echo '```'
+            cat /tmp/interesting.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/$/%0A/' /tmp/interesting.txt | tr -d '\n' > /tmp/annot.txt || true
+          split -b 3000 /tmp/annot.txt /tmp/annot_part_ || true
+          for f in /tmp/annot_part_*; do
+            echo "::error title=build errors::$(cat "$f")" || true
+          done
+          true
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
